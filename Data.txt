@@ -1,0 +1,276 @@
+Inventory: What items can customers book?
+
+For Inventory table
+
+id (internal)
+sku (business ID)
+created_at
+expires_at
+vendor_name
+status
+description
+reserved_by_saga
+
+
+
+Reservations: Which customer/Saga has reserved an item, and what happened to that reservation?
+
+
+For Reservation table
+
+id (internal)
+inventory_id (foreign key)
+sku
+vendor_name
+updated_at
+created_at
+saga_id
+status
+
+
+Audit logs: What operations did the vendor perform, and when?
+
+id 
+vendor_name
+saga_id
+sku
+created_at
+operation (action taken)
+result
+details (extra info)
+
+Alembic - Data migration tool. If we create tables manually via SQL commands then we might need to add columns so we use alembic because multiple people and envs using same DB
+
+Python SQLAlchemy models
+
+inventory.py, reservation.py, audit_log.py
+
+Alembic autogenerate
+
+Compares models with the current database schema
+
+Migration file
+
+A versioned record of CREATE TABLE, ALTER TABLE, etc.
+
+Neon PostgreSQL
+
+The actual database schema gets updated
+
+Command 1 - alembic revision --autogenerate -m "create vendor tables" creates versions folder 
+Command 2 - alembic upgrade head creates in Neon DB
+
+app/database.py is central SQLAlchemy database configuration.
+
+Imagine the orchestrator sends a request to reserve FLIGHT-101.
+HTTP request
+
+POST /reserve
+
+main.py
+
+FastAPI application receives the request
+
+routers/reservations.py
+
+Routes the request to the correct operation
+
+schemas/reservation.py
+
+Validates the incoming data
+
+services/reservation_service.py
+
+Executes reservation business logic
+
+models + database.py
+
+Reads and updates PostgreSQL records
+
+Neon PostgreSQL
+
+Inventory, reservations and audit logs
+
+Atomicity: How PostgreSQL ensures a reservation is either fully applied or not applied.
+
+ACID properties
+
+Idempotency: How we safely handle retries and duplicate requests.
+
+Repeating the same logical operation produces the same effective result without duplicating its side effects.
+
+Race conditions: What happens when multiple requests try to reserve the same inventory at nearly the same time.
+
+RULES :
+
+Never use a separate SELECT AVAILABLE followed by an unprotected UPDATE.
+
+
+Never commit the inventory update before inserting the reservation record.
+
+
+Always scope database operations by vendor_name, because our three vendor instances currently share one Neon database.
+
+
+Use the same saga_id and SKU for retries of the same logical reservation.
+
+
+Don't hold a database transaction open while making HTTP calls to other services. The orchestrator handles those calls.
+
+
+
+
+FOLDER STRUCTURE : 
+
+distributed-booking-system/
+│
+├── app/
+│   │
+│   ├── __init__.py
+│   ├── main.py
+│   ├── database.py
+│   │
+│   ├── vendor_service/
+│   │   ├── __init__.py
+│   │   ├── main.py
+│   │   ├── config.py
+│   │   │
+│   │   ├── models/
+│   │   │   ├── __init__.py
+│   │   │   ├── inventory.py
+│   │   │   ├── reservation.py
+│   │   │   └── audit_log.py
+│   │   │
+│   │   ├── schemas/
+│   │   │   └── __init__.py
+│   │   │
+│   │   ├── routers/
+│   │   │   └── __init__.py
+│   │   │
+│   │   └── services/
+│   │       ├── __init__.py
+│   │       └── database.py
+│   │
+│   └── orchestrator/
+│       └── __init__.py
+│
+├── alembic/
+│   ├── versions/
+│   └── env.py
+│
+├── alembic.ini
+├── tests/
+│   └── __init__.py
+│
+├── .env
+├── .gitignore
+├── requirements.txt
+└── .venv/
+
+
+
+
+Orchestrator
+    |
+    | POST /release
+    v
+Vendor
+    |
+    | Inventory → AVAILABLE
+    | Reservation → RELEASED
+    | Audit → SUCCESS
+    | COMMIT
+    |
+    X Response lost
+    |
+Orchestrator retries
+    |
+    v
+Vendor sees RELEASED
+    |
+    | Returns existing success
+    v
+No duplicate state changes
+
+
+RELEASE TESTING
+
+Normal release → inventory becomes AVAILABLE.
+
+
+
+Duplicate release → succeeds without duplicate state changes.
+
+
+
+Confirmed reservation → cannot be released.
+
+
+
+Wrong Saga ID → cannot release another Saga's inventory.
+
+
+
+Unknown reservation → 404.
+
+
+
+Audit log → release action recorded.
+
+
+
+Transaction correctness → all state changes commit together.
+
+
+
+Inventory can be reserved again → another Saga can acquire the released SKU.
+
+
+
+Inventory unavailable	
+Prevent invalid bookings	
+Two customers request the same seat
+
+Idempotency	
+Prevent duplicate operations	
+Client retries after response is lost
+
+Expiry	
+Prevent inventory being locked forever	
+Saga crashes while holding a reservation
+
+Retries	
+Recover from transient failures	
+Vendor temporarily unavailable / timeout
+
+Concurrency safety	
+Prevent overselling	
+Multiple simultaneous requests for one SKU
+
+Audit consistency	
+Preserve operation history	
+Failure during state transition
+
+Recovery	
+Resume incomplete operations	
+Service crashes midway through a Saga
+
+
+
+ENGINEERING CONCEPTS IN API's :
+
+Idempotency: Duplicate Reserve, Confirm and Release requests don't duplicate the operation.
+
+State validation: Confirmed inventory cannot be released.
+
+Conflict handling: Two different Sagas cannot reserve the same SKU.
+
+Ownership: Reservation operations are scoped by vendor, Saga and SKU.
+
+Transactions: Inventory, reservation and audit records are updated consistently.
+
+Audit trail: Every successful operation is recorded.
+
+Reusability: Released inventory can be reserved again.
+
+
