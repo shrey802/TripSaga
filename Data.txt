@@ -274,3 +274,95 @@ Audit trail: Every successful operation is recorded.
 Reusability: Released inventory can be reserved again.
 
 
+Worker
+  |
+  | Every 30 seconds
+  v
+Find expired reservations
+  |
+  v
+Free inventory
+  |
+  v
+Update reservation + audit (in reservation make it expired and in audit as well and in inventory make it available)
+
+
+✅ Reservations expire automatically.
+
+✅ Expired inventory returns to AVAILABLE.
+
+✅ reserved_by_saga is cleared.
+
+✅ expires_at is cleared.
+
+✅ Reservation state changes to EXPIRED.
+
+✅ Audit log records the expiry.
+
+✅ Inventory can be booked again after expiry.
+
+✅ Confirmed reservations remain unaffected.
+
+
+Connection error	
+Yes	
+Vendor may be temporarily unreachable
+
+Request timeout	
+Yes	
+Response may be delayed
+
+HTTP 
+500	
+Yes	Server-side temporary failure
+
+HTTP 
+502, 503, 504	
+Yes	
+Temporary infrastructure failure
+
+HTTP 429	
+Yes	
+Rate limited; respect Retry-After if available
+
+HTTP 404	
+No	
+Resource doesn't exist
+
+HTTP 409	
+No	
+Business conflict, e.g. inventory unavailable
+
+HTTP 400	
+No	
+Invalid request
+
+HTTP 401/403	
+No	
+Authentication/authorization failure
+
+
+
+1	Immediately
+2	Wait 0.5 seconds
+3	Wait 1 second
+4	Wait 2 seconds
+
+Maximum 4 attempts (1 initial attempt + 3 retries). If all fail, return the failure to the Saga orchestrator.
+Formula:
+
+delay = base_delay * 2 ** retry_number
+
+
+This prevents us from hammering an already struggling vendor.
+
+
+
+FLIGHT Vendor
+
+Database transactions and rollback
+Idempotent reservation operations
+Reservation expiry
+Automatic expiry worker
+Release/compensation endpoint
+Concurrency protection

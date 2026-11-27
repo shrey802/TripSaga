@@ -23,6 +23,10 @@ class ReservationFailed(Exception):
 class ReleaseFailed(Exception):
     pass
 
+class InventoryNotFound(Exception):
+    pass
+
+
 
 # RESERVATION FEATURE
 
@@ -98,6 +102,22 @@ def reserve_inventory(
                     "expires_at": expires_at,
                 }, False
 
+            # 2. Check whether inventory actually exists
+            inventory_check = db.execute(
+                select(VendorInventory.status).where(
+                    VendorInventory.vendor_name == vendor_name,
+                    VendorInventory.sku == sku,
+                )
+            ).scalar_one_or_none()
+
+            # 3. SKU doesn't exist
+            if inventory_check is None:
+                raise InventoryNotFound(
+                    f"Inventory SKU {sku} does not exist "
+                    f"for vendor {vendor_name}"
+                )
+
+
             raise InventoryUnavailable(
                 f"Inventory {sku} is unavailable for vendor {vendor_name}"
             )
@@ -138,6 +158,90 @@ def reserve_inventory(
             "expires_at": expires_at,
         }, True
     
+
+
+# EXPIRY FEATURE
+
+
+def expire_reservations(db: Session) -> int:
+
+    vendor_name = settings.VENDOR_NAME.lower()
+
+    with db.begin():
+
+        # 1. Find reservations whose hold has expired
+        expired_inventory_stmt = (
+            select(VendorInventory)
+            .where(
+                VendorInventory.vendor_name == vendor_name,
+                VendorInventory.status == "RESERVED",
+                VendorInventory.expires_at <= func.now(),
+            )
+            .with_for_update(skip_locked=True)
+        )
+
+        expired_inventory = db.execute(
+            expired_inventory_stmt
+        ).scalars().all()
+
+        expired_count = 0
+
+        # 2. Process each expired inventory item
+        for inventory in expired_inventory:
+
+            saga_id = inventory.reserved_by_saga
+            sku = inventory.sku
+
+            # Find the reservation associated with this inventory
+            reservation_stmt = (
+                select(VendorReservation)
+                .where(
+                    VendorReservation.inventory_id == inventory.id,
+                    VendorReservation.vendor_name == vendor_name,
+                    VendorReservation.saga_id == saga_id,
+                    VendorReservation.sku == sku,
+                    VendorReservation.status == "RESERVED",
+                )
+            )
+
+            reservation = db.execute(
+                reservation_stmt
+            ).scalar_one_or_none()
+
+            # Safety check: reservation must exist
+            if reservation is None:
+                raise RuntimeError(
+                    f"Reservation record missing for "
+                    f"inventory {inventory.id}, Saga {saga_id}, SKU {sku}"
+                )
+
+            # 3. Inventory → AVAILABLE
+            inventory.status = "AVAILABLE"
+            inventory.reserved_by_saga = None
+            inventory.expires_at = None
+
+            # 4. Reservation → EXPIRED
+            reservation.status = "EXPIRED"
+
+            # 5. Audit log
+            audit = VendorAuditLog(
+                vendor_name=vendor_name,
+                saga_id=saga_id,
+                sku=sku,
+                operation="EXPIRE",
+                result="SUCCESS",
+                details={
+                    "message": "Reservation expired automatically",
+                },
+            )
+
+            db.add(audit)
+
+            expired_count += 1
+
+        db.flush()
+
+        return expired_count
 
 
 # CONFIRMATION FEATURE

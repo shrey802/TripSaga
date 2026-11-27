@@ -23,7 +23,8 @@ from app.vendor_service.services.reservation import (
     ConfirmationFailed,
     ReservationNotFound,
     release_reservation,
-    ReleaseFailed
+    ReleaseFailed,
+    InventoryNotFound
 )
 
 router = APIRouter(tags=["Reservations"])
@@ -60,7 +61,12 @@ def reserve(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         )
-    
+
+    except InventoryNotFound as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
 
 
 # CONFIRMATION ROUTES
