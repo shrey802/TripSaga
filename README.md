@@ -12,7 +12,7 @@ A backend project demonstrating reliable distributed reservations using independ
 - **HTTPX + asyncio** — Asynchronous HTTP communication
 - **Pytest** — Automated testing
 
-## What We've Built
+## Current Development
 
 ### 1. Vendor Services
 
@@ -41,7 +41,7 @@ Also implemented:
 - Automatic reservation expiry using a background worker.
 - Retry utility with exponential backoff for transient failures.
 
-## What We've Tested
+## Current Testing
 
 - Complete reservation lifecycle: reserve, confirm, release, and expiry.
 - Duplicate requests and idempotent behavior.
@@ -52,7 +52,7 @@ Also implemented:
 
 The three vendor instances currently share one Neon PostgreSQL database, with records isolated by `vendor_name`.
 
-## What's Next — Orchestrator
+## Next Steps
 
 The next milestone is implementing the actual Booking Orchestrator.
 
