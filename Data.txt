@@ -366,3 +366,52 @@ Reservation expiry
 Automatic expiry worker
 Release/compensation endpoint
 Concurrency protection
+
+
+
+
+             50 Customers
+                  |
+          Concurrent booking
+                  |
+       ┌──────────┼──────────┐
+       ▼          ▼          ▼
+     Flight      Hotel     Concert
+      :8001      :8002      :8003
+       └──────────┼──────────┘
+                  |
+          All three reserved?
+             /         \
+           Yes          No
+            |            |
+        Confirm       Compensate
+        all three     successful
+                      reservations
+
+
+                      
+
+
+Reserve Flight
+
+Inventory: RESERVED
+
+Reserve Hotel
+
+Inventory: RESERVED
+
+Reserve Concert
+
+Inventory: RESERVED
+
+All three succeeded?
+
+If yes, proceed to confirmation. Otherwise, release the successful reservations.
+
+Confirm Flight, Hotel and Concert
+
+All three become CONFIRMED.
+
+Booking completed
+
+Customer gets a successful booking result.
